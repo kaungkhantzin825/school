@@ -285,6 +285,36 @@ export const activityAPI = {
     api.get('/activity-logs/summary'),
 };
 
+
+// Credits & billing
+export const billingAPI = {
+  summary: () => api.get('/billing/summary'),
+
+  transactions: (params?: any) => api.get('/billing/transactions', { params }),
+
+  myTopUps: (params?: any) => api.get('/billing/top-ups', { params }),
+
+  requestTopUp: (data: { credits: number; reference?: string; slip_url?: string }) =>
+    api.post('/billing/top-ups', data),
+
+  uploadSlip: (file: File) => {
+    const form = new FormData();
+    form.append('slip', file);
+    return api.post('/billing/upload-slip', form, {
+      headers: { 'Content-Type': 'multipart/form-data', Accept: 'application/json' },
+    });
+  },
+
+  // Super Admin
+  adminTopUps: (params?: any) => api.get('/billing/admin/top-ups', { params }),
+
+  reviewTopUp: (id: number, status: 'approved' | 'rejected', review_notes?: string) =>
+    api.patch(`/billing/admin/top-ups/${id}`, { status, review_notes }),
+
+  adjust: (userId: number, credits: number, reason: string) =>
+    api.post(`/billing/admin/users/${userId}/adjust`, { credits, reason }),
+};
+
 // Degree API
 export const degreeAPI = {
   getAll: (params?: any) =>

@@ -7,6 +7,21 @@ import Swal from 'sweetalert2';
  * wording — and so the raw browser alert() calls, which can't be styled and
  * block the page, are gone.
  */
+/**
+ * Escape text before putting it in a Swal `html:` option. Swal renders that
+ * string as real HTML, so a verifier who registers with the name
+ * `<img src=x onerror=…>` would otherwise run script in a super admin's
+ * session — and the admin's token sits in the same page's storage.
+ * Prefer `text:`; use this only when the dialog genuinely needs markup.
+ */
+export const escapeHtml = (value: unknown): string =>
+  String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+
 const BRAND = '#1d4ed8';
 const DANGER = '#dc2626';
 

@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { verificationAPI, degreeAPI } from '../services/api';
+import { verificationAPI, degreeAPI, billingAPI } from '../services/api';
 import '../styles/VerificationFormPage.css';
 import Header from '../components/Header';
 import Footer from '../components/Footer';
@@ -45,6 +45,25 @@ const VerificationFormPage = () => {
   const [docError,    setDocError]    = useState('');
   const docInputRef = useRef<HTMLInputElement>(null);
 
+  /* ── Credits ──
+     Loaded so the cost is shown before submitting. Prices are display-only:
+     the server charges from its own config and re-checks the balance. */
+  const [billing, setBilling] = useState<{
+    billable: boolean;
+    balance: number;
+    prices: { instant_check: number; archive_review: number };
+  } | null>(null);
+
+  /** Set when a submit was refused for lack of credits — shows the top-up prompt. */
+  const [shortfall, setShortfall] = useState<{ required: number; balance: number } | null>(null);
+
+  useEffect(() => {
+    if (!isAuthenticated()) return;
+    billingAPI.summary()
+      .then(res => setBilling(res.data))
+      .catch(() => setBilling(null));
+  }, []);
+
   // Redirecting has to happen in an effect, not during render: calling
   // navigate() while rendering warns, and an early return here would skip the
   // hooks below and break the rules of hooks on the next render.
@@ -86,6 +105,23 @@ const VerificationFormPage = () => {
   const set = (field: string, value: string) =>
     setFormData(prev => ({ ...prev, [field]: value }));
 
+  /** A 402 means the request was fine but unaffordable — offer a top-up, not an error. */
+  const isShortfall = (err: any) =>
+    err?.response?.status === 402 || err?.response?.data?.error === 'INSUFFICIENT_CREDITS';
+
+  const recordShortfall = (err: any) => {
+    const d = err.response?.data || {};
+    setShortfall({ required: d.required_credits ?? 0, balance: d.credit_balance ?? 0 });
+    if (billing) setBilling({ ...billing, balance: d.credit_balance ?? billing.balance });
+  };
+
+  // Mirrors the server's instant-lookup window (current year and the two
+  // before it). Older years that are not in the registry become an archive
+  // review, which costs more.
+  const instantFromYear = new Date().getFullYear() - 2;
+  const typedYear = parseInt(formData.graduationYear, 10);
+  const mayNeedArchive = !Number.isNaN(typedYear) && typedYear < instantFromYear;
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
@@ -116,6 +152,10 @@ const VerificationFormPage = () => {
         },
       });
     } catch (err: any) {
+      if (isShortfall(err)) {
+        recordShortfall(err);
+        return;
+      }
       setError(
         err.response?.data?.message ||
         'An error occurred during verification. Please try again.'
@@ -181,6 +221,10 @@ const VerificationFormPage = () => {
         },
       });
     } catch (err: any) {
+      if (isShortfall(err)) {
+        recordShortfall(err);
+        return;
+      }
       setDocError(
         err.friendlyMessage ||
         err.response?.data?.message ||
@@ -231,6 +275,25 @@ const VerificationFormPage = () => {
           </div>
 
           <h2 className="vf-method-heading">Please select one verification method below:</h2>
+
+          {/* Shown after a refused submit: the request was valid, the account
+              is simply short of credits — so point at the fix, not an error. */}
+          {shortfall && (
+            <div className="vf-shortfall" role="alert">
+              <div>
+                <strong>Not enough credits.</strong>{' '}
+                This check needs {shortfall.required} credit{shortfall.required === 1 ? '' : 's'} and
+                your balance is {shortfall.balance}.
+              </div>
+              <button
+                type="button"
+                className="vf-shortfall-btn"
+                onClick={() => navigate('/verifier/dashboard', { state: { tab: 'billing' } })}
+              >
+                Top up credits →
+              </button>
+            </div>
+          )}
 
           {/* Two panels side by side, separated by an "(OR)" divider. Both
               forms are visible at once so the reader can compare them, but
@@ -313,6 +376,18 @@ const VerificationFormPage = () => {
               </div>
 
               {docError && <div className="vf-error">⚠️ {docError}</div>}
+
+              {billing?.billable && (
+                <div className="vf-cost">
+                  <span>
+                    Cost: <strong>{billing.prices.archive_review} credits</strong>
+                    <small> · refunded if the record can't be found</small>
+                  </span>
+                  <span className={billing.balance < billing.prices.archive_review ? 'vf-cost-low' : ''}>
+                    Balance: {billing.balance}
+                  </span>
+                </div>
+              )}
 
               <button
                 type="submit"
@@ -429,6 +504,20 @@ const VerificationFormPage = () => {
                   rows={3}
                 />
               </div>
+
+              {billing?.billable && (
+                <div className="vf-cost">
+                  <span>
+                    Cost: <strong>{billing.prices.instant_check} credit{billing.prices.instant_check === 1 ? '' : 's'}</strong>
+                    {mayNeedArchive && (
+                      <small> · {billing.prices.archive_review} if it needs an archive review (refunded if not found)</small>
+                    )}
+                  </span>
+                  <span className={billing.balance < billing.prices.instant_check ? 'vf-cost-low' : ''}>
+                    Balance: {billing.balance}
+                  </span>
+                </div>
+              )}
 
               <button
                 type="submit"

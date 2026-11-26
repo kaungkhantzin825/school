@@ -1,11 +1,12 @@
 import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { universityAPI, userAPI, verificationAPI, registrationAPI, activityAPI } from '../../services/api';
+import { universityAPI, userAPI, verificationAPI, registrationAPI, activityAPI, billingAPI } from '../../services/api';
+import TopUpsPanel from './TopUpsPanel';
 import '../../styles/admin/SuperAdminDashboard.css';
 import { alertSuccess, alertError, confirmDelete, confirmAction } from '../../utils/alerts';
 import { getStoredUser, clearSession } from '../../utils/auth';
 
-type Tab = 'dashboard' | 'universities' | 'users' | 'registrations' | 'activity' | 'analytics' | 'settings';
+type Tab = 'dashboard' | 'universities' | 'users' | 'registrations' | 'topups' | 'activity' | 'analytics' | 'settings';
 
 interface ActivityLog {
   id: number;
@@ -71,6 +72,9 @@ const SuperAdminDashboard = () => {
   const [regBusyId,   setRegBusyId]     = useState<number | null>(null);
   const [_loading,     setLoading]      = useState(false);
 
+  /** Transfers awaiting confirmation — drives the sidebar badge. */
+  const [pendingTopUps, setPendingTopUps] = useState(0);
+
   /* Modals */
   const [uniModal,  setUniModal]  = useState(false);
   const [userModal, setUserModal] = useState(false);
@@ -117,6 +121,15 @@ const SuperAdminDashboard = () => {
       console.error(e);
     } finally {
       setLoading(false);
+    }
+
+    // Separate from the batch above so a billing hiccup never blanks the
+    // rest of the dashboard.
+    try {
+      const tu = await billingAPI.adminTopUps({ status: 'pending', per_page: 1 });
+      setPendingTopUps(tu.data.total ?? 0);
+    } catch {
+      /* badge is informational */
     }
   };
 
@@ -243,6 +256,7 @@ const SuperAdminDashboard = () => {
             ['universities',  '🏛️', 'Universities'],
             ['users',         '👥', 'User Management'],
             ['registrations', '📝', 'Registrations'],
+            ['topups',        '💳', 'Credit Top-ups'],
             ['activity',      '🔐', 'User Log'],
             ['analytics',     '📈', 'Analytics'],
             ['settings',      '⚙️', 'Settings'],
@@ -259,6 +273,9 @@ const SuperAdminDashboard = () => {
               )}
               {id === 'registrations' && pendingRegCount > 0 && (
                 <span className="nav-item-badge">{pendingRegCount}</span>
+              )}
+              {id === 'topups' && pendingTopUps > 0 && (
+                <span className="nav-item-badge">{pendingTopUps}</span>
               )}
             </button>
           ))}
@@ -287,6 +304,7 @@ const SuperAdminDashboard = () => {
             {tab === 'universities'  && '🏛️ University Management'}
             {tab === 'users'         && '👥 User Management'}
             {tab === 'registrations' && '📝 Verifier Registrations'}
+            {tab === 'topups'        && '💳 Credit Top-ups'}
             {tab === 'activity'      && '🔐 User Log & Access Trail'}
             {tab === 'analytics'     && '📈 Analytics & Reports'}
             {tab === 'settings'      && '⚙️ System Settings'}
@@ -457,6 +475,9 @@ const SuperAdminDashboard = () => {
               </table>
             </div>
           )}
+
+          {/* ── CREDIT TOP-UPS ── */}
+          {tab === 'topups' && <TopUpsPanel onPendingChange={setPendingTopUps} />}
 
           {/* ── REGISTRATIONS ── */}
           {tab === 'registrations' && (

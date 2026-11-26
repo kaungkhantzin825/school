@@ -559,3 +559,65 @@ textarea.form-control {
     padding: 1.1rem 1rem 1.25rem;
   }
 }
+
+/* ── Credit cost, shown above each submit button ── */
+.vf-cost {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+  margin: 0.25rem 0 0.75rem;
+  padding: 0.55rem 0.8rem;
+  background: #fff;
+  border: 1px dashed #cbd5e1;
+  border-radius: 8px;
+  font-size: 0.8rem;
+  color: #475569;
+}
+
+.vf-cost strong {
+  color: #0f172a;
+}
+
+.vf-cost small {
+  color: #94a3b8;
+}
+
+.vf-cost-low {
+  color: #b91c1c;
+  font-weight: 700;
+}
+
+/* ── Refused for lack of credits ── */
+.vf-shortfall {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  flex-wrap: wrap;
+  margin: 1rem 2rem 0;
+  padding: 0.85rem 1rem;
+  background: #fffbeb;
+  border: 1px solid #fde68a;
+  border-radius: 10px;
+  color: #92400e;
+  font-size: 0.86rem;
+}
+
+.vf-shortfall-btn {
+  padding: 0.5rem 1rem;
+  border: none;
+  border-radius: 8px;
+  background: #d97706;
+  color: #fff;
+  font-weight: 600;
+  font-size: 0.82rem;
+  font-family: inherit;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.vf-shortfall-btn:hover {
+  background: #b45309;
+}
