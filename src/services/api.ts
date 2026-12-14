@@ -296,40 +296,35 @@ export const activityAPI = {
 };
 
 
-// Credits & billing
-export const billingAPI = {
-  summary: () => api.get('/billing/summary'),
+// Pay-per-verification by Visa / Mastercard (Octoverse hosted card page)
+export const paymentAPI = {
+  checkoutSearch: (data: {
+    university_id: number;
+    graduate_name: string;
+    father_name: string;
+    degree: string;
+    graduation_year: number;
+    notes?: string;
+  }) => api.post('/verify/checkout', data),
 
-  transactions: (params?: any) => api.get('/billing/transactions', { params }),
-
-  myTopUps: (params?: any) => api.get('/billing/top-ups', { params }),
-
-  requestTopUp: (data: { credits: number; reference?: string; slip_url?: string }) =>
-    api.post('/billing/top-ups', data),
-
-  uploadSlip: (file: File) => {
+  checkoutDocument: (universityId: number, file: File, notes?: string) => {
     const form = new FormData();
-    form.append('slip', file);
-    return api.post('/billing/upload-slip', form, {
+    form.append('document', file);
+    form.append('university_id', String(universityId));
+    if (notes) form.append('notes', notes);
+    return api.post('/verify/upload/checkout', form, {
       headers: { 'Content-Type': 'multipart/form-data', Accept: 'application/json' },
     });
   },
 
-  // Visa / Mastercard through the Octoverse hosted page
-  startPayment: (credits: number) => api.post('/billing/pay', { credits }),
+  pricing: () => api.get('/verify/pricing'),
 
-  paymentStatus: (invoice: string) => api.get(`/billing/pay/${encodeURIComponent(invoice)}`),
+  status: (invoice: string) => api.get(`/payments/${encodeURIComponent(invoice)}`),
 
   // Super Admin
-  adminTopUps: (params?: any) => api.get('/billing/admin/top-ups', { params }),
+  adminList: (params?: any) => api.get('/admin/payments', { params }),
 
-  recheckTopUp: (id: number) => api.post(`/billing/admin/top-ups/${id}/recheck`),
-
-  reviewTopUp: (id: number, status: 'approved' | 'rejected', review_notes?: string) =>
-    api.patch(`/billing/admin/top-ups/${id}`, { status, review_notes }),
-
-  adjust: (userId: number, credits: number, reason: string) =>
-    api.post(`/billing/admin/users/${userId}/adjust`, { credits, reason }),
+  adminRecheck: (id: number) => api.post(`/admin/payments/${id}/recheck`),
 };
 
 // Degree API

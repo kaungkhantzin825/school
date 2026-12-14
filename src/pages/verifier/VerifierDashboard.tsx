@@ -1,14 +1,13 @@
 import { useState, useEffect, useRef } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
-import { verificationAPI, resolveUploadUrl, billingAPI } from '../../services/api';
+import { verificationAPI, resolveUploadUrl } from '../../services/api';
 import { alertSuccess, alertError, alertInfo } from '../../utils/alerts';
 import StudentPhoto from '../../components/StudentPhoto';
-import BillingPanel from './BillingPanel';
 import { getStoredUser, getToken } from '../../utils/auth';
 import { signOut } from '../../utils/session';
 import '../../styles/verifier/VerifierDashboard.css';
 
-type Tab = 'dashboard' | 'verified' | 'pending' | 'rejected' | 'billing';
+type Tab = 'dashboard' | 'verified' | 'pending' | 'rejected';
 
 interface LogRow {
   id: number;
@@ -126,8 +125,7 @@ const VerifierDashboard = () => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Other pages can deep-link to a tab — e.g. "Top up credits →" on the
-  // verification form opens Billing directly.
+  // Other pages can deep-link to a tab via router state.
   const location = useLocation();
   const requestedTab = (location.state as { tab?: Tab } | null)?.tab;
   const [tab, setTab] = useState<Tab>(requestedTab ?? 'verified');
@@ -146,18 +144,6 @@ const VerifierDashboard = () => {
    * response — using the loaded array length would restart the count on page 2.
    */
   const [totals, setTotals] = useState({ verified: 0, pending: 0, rejected: 0 });
-
-  /** Null until the first load, so the chip shows "—" rather than a fake 0. */
-  const [creditBalance, setCreditBalance] = useState<number | null>(null);
-
-  const fetchBalance = async () => {
-    try {
-      const res = await billingAPI.summary();
-      setCreditBalance(res.data.balance);
-    } catch {
-      /* leave the last known value; the chip is informational */
-    }
-  };
 
   const rowNumber = (total: number, idx: number) => Math.max(total - idx, 1);
 
@@ -216,7 +202,6 @@ const VerifierDashboard = () => {
     fetchVerified();
     fetchPending();
     fetchRejected();
-    fetchBalance();
     mounted.current = true;
   }, []);
 
@@ -224,8 +209,7 @@ const VerifierDashboard = () => {
     if (!mounted.current) return;
     if (tab === 'verified') fetchVerified();
     if (tab === 'pending') fetchPending();
-    // A rejection may have refunded credits, so the balance moves with it.
-    if (tab === 'rejected') { fetchRejected(); fetchBalance(); }
+    if (tab === 'rejected') fetchRejected();
   }, [tab]);
 
   const handleReview = async (log: LogRow) => {
@@ -330,31 +314,7 @@ const VerifierDashboard = () => {
               <span>Reject Record</span>
             </button>
 
-            <button
-              className={`vd-nav-item ${tab === 'billing' ? 'active' : ''}`}
-              onClick={() => setTab('billing')}
-            >
-              <span className="vd-nav-icon">
-                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-                  <rect x="2" y="5" width="20" height="14" rx="2" />
-                  <line x1="2" y1="10" x2="22" y2="10" />
-                </svg>
-              </span>
-              <span>Billing &amp; Credits</span>
-            </button>
           </nav>
-
-          {/* Always-visible balance, so a verifier never discovers they are
-              out of credits only when a check is refused. */}
-          <button
-            type="button"
-            className={`vd-credit-chip ${creditBalance !== null && creditBalance < 5 ? 'is-low' : ''}`}
-            onClick={() => setTab('billing')}
-            title="Open Billing & Credits"
-          >
-            <span className="vd-credit-label">Credits</span>
-            <span className="vd-credit-value">{creditBalance ?? '—'}</span>
-          </button>
 
           <button className="vd-logout-btn" onClick={handleLogout}>
             🚪 Sign Out
@@ -651,9 +611,6 @@ const VerifierDashboard = () => {
               </div>
             </div>
           )}
-
-          {/* TAB: BILLING & CREDITS */}
-          {tab === 'billing' && <BillingPanel onBalanceChange={setCreditBalance} />}
         </main>
       </div>
 

@@ -2,19 +2,20 @@ import { useEffect, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import Header from '../components/Header';
 import Footer from '../components/Footer';
-import { billingAPI } from '../services/api';
-import { getStoredUser, homeRouteForRole, isAuthenticated } from '../utils/auth';
+import { paymentAPI } from '../services/api';
+import { isAuthenticated } from '../utils/auth';
 import { PENDING_INVOICE_KEY } from '../utils/payment';
 import '../styles/ComingSoonPage.css';
 
-type State = 'checking' | 'approved' | 'rejected' | 'pending' | 'error' | 'signed-out';
+type State = 'checking' | 'failed' | 'pending' | 'error' | 'signed-out';
 
 /**
- * Where the Octoverse hosted page sends the payer back:
+ * Where the Octoverse card page sends the payer back:
  * /payment/return?invoiceNo=…&respCode=…&respMsg=…
  *
- * The query string is only a hint — anyone can type it. Credits are issued by
- * the server from the gateway's own result, so this page just asks the server.
+ * The query string is only a hint — anyone can type it. The verification is
+ * run by the server from the gateway's own result; this page asks the server
+ * and, once paid, opens the normal result page.
  */
 const PaymentReturnPage = () => {
   const [params] = useSearchParams();
@@ -22,13 +23,11 @@ const PaymentReturnPage = () => {
   const invoice = params.get('invoiceNo') || sessionStorage.getItem(PENDING_INVOICE_KEY) || '';
 
   const [state, setState] = useState<State>(isAuthenticated() ? 'checking' : 'signed-out');
-  const [info, setInfo] = useState<{ credits?: number; amount?: number; balance?: number; message?: string }>({});
+  const [message, setMessage] = useState('');
 
   useEffect(() => {
-    if (!invoice || !isAuthenticated()) {
-      if (!invoice) setState('error');
-      return;
-    }
+    if (!isAuthenticated()) return;
+    if (!invoice) { setState('error'); return; }
 
     let tries = 0;
     let timer: number | undefined;
@@ -37,17 +36,39 @@ const PaymentReturnPage = () => {
     const check = async () => {
       tries++;
       try {
-        const { data } = await billingAPI.paymentStatus(invoice);
+        const { data } = await paymentAPI.status(invoice);
         if (cancelled) return;
-        setInfo({ credits: data.credits, amount: data.amount_mmk, balance: data.balance, message: data.message });
 
-        if (data.status === 'approved' || data.status === 'rejected') {
+        if (data.status === 'paid' && data.result) {
           sessionStorage.removeItem(PENDING_INVOICE_KEY);
-          setState(data.status);
+          const r = data.result;
+          navigate('/verification-result', {
+            replace: true,
+            state: {
+              university: data.university,
+              formData: data.form,
+              isDocumentSubmission: data.kind === 'document',
+              documentName: data.document_name,
+              isValid: r.verified,
+              isPending: r.status === 'pending',
+              student: r.student,
+              logId: r.log_id,
+              requestRef: r.request_ref,
+              slaDueAt: r.sla_due_at,
+            },
+          });
           return;
         }
-      } catch {
+
+        if (data.status === 'failed') {
+          sessionStorage.removeItem(PENDING_INVOICE_KEY);
+          setMessage(data.message || '');
+          setState('failed');
+          return;
+        }
+      } catch (e: any) {
         if (cancelled) return;
+        if (e.response?.status === 404) { setState('error'); return; }
       }
 
       // The callback usually lands within seconds; keep asking for ~1 minute.
@@ -57,26 +78,17 @@ const PaymentReturnPage = () => {
 
     check();
     return () => { cancelled = true; window.clearTimeout(timer); };
-  }, [invoice]);
-
-  const goBilling = () => {
-    const role = getStoredUser()?.role;
-    navigate(homeRouteForRole(role), role === 'verifier' ? { state: { tab: 'billing' } } : undefined);
-  };
+  }, [invoice, navigate]);
 
   const view: Record<State, { title: string; text: string }> = {
     checking: { title: 'Confirming payment…', text: 'This takes a few seconds.' },
-    approved: {
-      title: 'Payment received',
-      text: `${info.credits ?? ''} credits added${info.balance !== undefined ? ` — balance ${info.balance}` : ''}.`,
-    },
-    rejected: { title: 'Payment not completed', text: info.message || 'No money was taken. You can try again.' },
+    failed: { title: 'Payment not completed', text: message || 'No money was taken. You can try again.' },
     pending: {
       title: 'Still waiting for the bank',
-      text: 'If you paid, your credits appear automatically within a few minutes.',
+      text: 'If you paid, your verification appears under Dashboard within a few minutes.',
     },
-    error: { title: 'Payment not found', text: 'Open Billing to see your top-ups.' },
-    'signed-out': { title: 'Sign in to continue', text: 'Your payment is safe — sign in to see your credits.' },
+    error: { title: 'Payment not found', text: 'Please start the verification again.' },
+    'signed-out': { title: 'Sign in to continue', text: 'Your payment is safe — sign in to see the result.' },
   };
 
   return (
@@ -89,8 +101,10 @@ const PaymentReturnPage = () => {
           {invoice && <p className="coming-soon-subtitle"><small>Invoice {invoice}</small></p>}
           {state === 'signed-out' ? (
             <button className="coming-soon-btn" onClick={() => navigate('/login')}>Sign in</button>
+          ) : state === 'pending' ? (
+            <button className="coming-soon-btn" onClick={() => navigate('/verifier/dashboard')}>Go to Dashboard</button>
           ) : state !== 'checking' ? (
-            <button className="coming-soon-btn" onClick={goBilling}>Go to Billing</button>
+            <button className="coming-soon-btn" onClick={() => navigate('/')}>Start again</button>
           ) : null}
         </div>
       </main>

@@ -1,10 +1,11 @@
 import { useState, useEffect, useRef } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { verificationAPI, degreeAPI, billingAPI } from '../services/api';
+import { verificationAPI, degreeAPI, paymentAPI } from '../services/api';
 import '../styles/VerificationFormPage.css';
 import Header from '../components/Header';
 import Footer from '../components/Footer';
 import { isAuthenticated } from '../utils/auth';
+import { PENDING_INVOICE_KEY } from '../utils/payment';
 import UniversityLogo from '../components/UniversityLogo';
 
 interface Degree {
@@ -45,23 +46,21 @@ const VerificationFormPage = () => {
   const [docError,    setDocError]    = useState('');
   const docInputRef = useRef<HTMLInputElement>(null);
 
-  /* ── Credits ──
-     Loaded so the cost is shown before submitting. Prices are display-only:
-     the server charges from its own config and re-checks the balance. */
-  const [billing, setBilling] = useState<{
-    billable: boolean;
-    balance: number;
-    prices: { instant_check: number; archive_review: number };
+  /* ── Price ──
+     Display only: the server prices each checkout from its own config. */
+  const [pricing, setPricing] = useState<{
+    requires_payment: boolean;
+    card_available: boolean;
+    recent_mmk: number;
+    archive_mmk: number;
+    recent_from_year: number;
   } | null>(null);
-
-  /** Set when a submit was refused for lack of credits — shows the top-up prompt. */
-  const [shortfall, setShortfall] = useState<{ required: number; balance: number } | null>(null);
 
   useEffect(() => {
     if (!isAuthenticated()) return;
-    billingAPI.summary()
-      .then(res => setBilling(res.data))
-      .catch(() => setBilling(null));
+    paymentAPI.pricing()
+      .then(res => setPricing(res.data))
+      .catch(() => setPricing(null));
   }, []);
 
   // Redirecting has to happen in an effect, not during render: calling
@@ -105,39 +104,44 @@ const VerificationFormPage = () => {
   const set = (field: string, value: string) =>
     setFormData(prev => ({ ...prev, [field]: value }));
 
-  /** A 402 means the request was fine but unaffordable — offer a top-up, not an error. */
-  const isShortfall = (err: any) =>
-    err?.response?.status === 402 || err?.response?.data?.error === 'INSUFFICIENT_CREDITS';
+  const paid = !!pricing?.requires_payment;
 
-  const recordShortfall = (err: any) => {
-    const d = err.response?.data || {};
-    setShortfall({ required: d.required_credits ?? 0, balance: d.credit_balance ?? 0 });
-    if (billing) setBilling({ ...billing, balance: d.credit_balance ?? billing.balance });
-  };
-
-  // Mirrors the server's instant-lookup window (current year and the two
-  // before it). Older years that are not in the registry become an archive
-  // review, which costs more.
-  const instantFromYear = new Date().getFullYear() - 2;
+  // Mirrors the server's pricing: recent graduates are cheaper; older years
+  // (which may need a registrar's archive review) cost the archive price.
   const typedYear = parseInt(formData.graduationYear, 10);
-  const mayNeedArchive = !Number.isNaN(typedYear) && typedYear < instantFromYear;
+  const searchPrice = pricing && !Number.isNaN(typedYear) && typedYear >= pricing.recent_from_year
+    ? pricing.recent_mmk
+    : pricing?.archive_mmk;
+
+  /** Off to the gateway's card page; /payment/return picks the result up. */
+  const goPay = (data: { invoice_no: string; payment_url: string }) => {
+    sessionStorage.setItem(PENDING_INVOICE_KEY, data.invoice_no);
+    window.location.href = data.payment_url;
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
     setLoading(true);
 
+    const body = {
+      university_id:     university.id,
+      graduate_name:     formData.graduateName,
+      father_name:       formData.fatherName,
+      degree:            formData.degree,
+      graduation_year:   parseInt(formData.graduationYear),
+      // Verifier identity is taken from the signed-in account on the server,
+      // so it can't be typed in (or faked) here any more.
+      notes:             formData.notes || undefined,
+    };
+
     try {
-      const response = await verificationAPI.verify({
-        university_id:     university.id,
-        graduate_name:     formData.graduateName,
-        father_name:       formData.fatherName,
-        degree:            formData.degree,
-        graduation_year:   parseInt(formData.graduationYear),
-        // Verifier identity is taken from the signed-in account on the server,
-        // so it can't be typed in (or faked) here any more.
-        notes:             formData.notes || undefined,
-      });
+      if (paid) {
+        goPay((await paymentAPI.checkoutSearch(body)).data);
+        return;
+      }
+
+      const response = await verificationAPI.verify(body);
 
       navigate('/verification-result', {
         state: {
@@ -152,17 +156,12 @@ const VerificationFormPage = () => {
         },
       });
     } catch (err: any) {
-      if (isShortfall(err)) {
-        recordShortfall(err);
-        return;
-      }
       setError(
         err.response?.data?.message ||
         'An error occurred during verification. Please try again.'
       );
-    } finally {
-      setLoading(false);
     }
+    setLoading(false);
   };
 
   /* ── Upload path ── */
@@ -198,6 +197,11 @@ const VerificationFormPage = () => {
 
     setDocLoading(true);
     try {
+      if (paid) {
+        goPay((await paymentAPI.checkoutDocument(university.id, docFile, docNotes || undefined)).data);
+        return;
+      }
+
       const response = await verificationAPI.submitWithDocument(
         university.id,
         docFile,
@@ -221,18 +225,13 @@ const VerificationFormPage = () => {
         },
       });
     } catch (err: any) {
-      if (isShortfall(err)) {
-        recordShortfall(err);
-        return;
-      }
       setDocError(
         err.friendlyMessage ||
         err.response?.data?.message ||
         'The upload failed. Please try again.'
       );
-    } finally {
-      setDocLoading(false);
     }
+    setDocLoading(false);
   };
 
   const docSizeMb = docFile ? (docFile.size / 1024 / 1024).toFixed(2) : '';
@@ -275,25 +274,6 @@ const VerificationFormPage = () => {
           </div>
 
           <h2 className="vf-method-heading">Please select one verification method below:</h2>
-
-          {/* Shown after a refused submit: the request was valid, the account
-              is simply short of credits — so point at the fix, not an error. */}
-          {shortfall && (
-            <div className="vf-shortfall" role="alert">
-              <div>
-                <strong>Not enough credits.</strong>{' '}
-                This check needs {shortfall.required} credit{shortfall.required === 1 ? '' : 's'} and
-                your balance is {shortfall.balance}.
-              </div>
-              <button
-                type="button"
-                className="vf-shortfall-btn"
-                onClick={() => navigate('/verifier/dashboard', { state: { tab: 'billing' } })}
-              >
-                Top up credits →
-              </button>
-            </div>
-          )}
 
           {/* Two panels side by side, separated by an "(OR)" divider. Both
               forms are visible at once so the reader can compare them, but
@@ -377,15 +357,10 @@ const VerificationFormPage = () => {
 
               {docError && <div className="vf-error">⚠️ {docError}</div>}
 
-              {billing?.billable && (
+              {paid && (
                 <div className="vf-cost">
-                  <span>
-                    Cost: <strong>{billing.prices.archive_review} credits</strong>
-                    <small> · refunded if the record can't be found</small>
-                  </span>
-                  <span className={billing.balance < billing.prices.archive_review ? 'vf-cost-low' : ''}>
-                    Balance: {billing.balance}
-                  </span>
+                  <span>Price: <strong>{pricing!.archive_mmk.toLocaleString()} MMK</strong></span>
+                  <span className="vf-cardbrands"><b className="vf-visa">VISA</b><b className="vf-mc">Mastercard</b></span>
                 </div>
               )}
 
@@ -395,7 +370,9 @@ const VerificationFormPage = () => {
                 disabled={docLoading || !docFile}
               >
                 {docLoading ? (
-                  <><div className="submit-spinner" /> Submitting...</>
+                  <><div className="submit-spinner" /> {paid ? 'Opening payment…' : 'Submitting...'}</>
+                ) : paid ? (
+                  <>💳 PAY {pricing!.archive_mmk.toLocaleString()} MMK &amp; VERIFY</>
                 ) : (
                   <>🔍 SUBMIT VERIFICATION</>
                 )}
@@ -505,17 +482,10 @@ const VerificationFormPage = () => {
                 />
               </div>
 
-              {billing?.billable && (
+              {paid && (
                 <div className="vf-cost">
-                  <span>
-                    Cost: <strong>{billing.prices.instant_check} credit{billing.prices.instant_check === 1 ? '' : 's'}</strong>
-                    {mayNeedArchive && (
-                      <small> · {billing.prices.archive_review} if it needs an archive review (refunded if not found)</small>
-                    )}
-                  </span>
-                  <span className={billing.balance < billing.prices.instant_check ? 'vf-cost-low' : ''}>
-                    Balance: {billing.balance}
-                  </span>
+                  <span>Price: <strong>{(searchPrice ?? 0).toLocaleString()} MMK</strong></span>
+                  <span className="vf-cardbrands"><b className="vf-visa">VISA</b><b className="vf-mc">Mastercard</b></span>
                 </div>
               )}
 
@@ -525,7 +495,9 @@ const VerificationFormPage = () => {
                 disabled={loading || degLoading || degrees.length === 0}
               >
                 {loading ? (
-                  <><div className="submit-spinner" /> Verifying...</>
+                  <><div className="submit-spinner" /> {paid ? 'Opening payment…' : 'Verifying...'}</>
+                ) : paid ? (
+                  <>💳 PAY {(searchPrice ?? 0).toLocaleString()} MMK &amp; VERIFY</>
                 ) : (
                   <>🔍 SUBMIT VERIFICATION</>
                 )}
