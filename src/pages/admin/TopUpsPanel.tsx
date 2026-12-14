@@ -168,7 +168,7 @@ const TopUpsPanel = ({ onPendingChange }: { onPendingChange?: (n: number) => voi
                 <td className="tu-mono">
                   {r.method === 'octoverse' ? (
                     <>
-                      Online{r.payment_code ? ` · ${r.payment_code}` : ''}
+                      Visa / Mastercard
                       <div className="tu-email">{r.invoice_no}{r.reference ? ` / ${r.reference}` : ''}</div>
                     </>
                   ) : (r.reference || '—')}

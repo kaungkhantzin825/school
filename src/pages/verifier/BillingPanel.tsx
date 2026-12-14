@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { billingAPI } from '../../services/api';
 import { alertSuccess, alertError, alertWarning } from '../../utils/alerts';
 import { PENDING_INVOICE_KEY } from '../../utils/payment';
@@ -36,27 +36,6 @@ interface TopUp {
   created_at: string;
 }
 
-interface PayMethod {
-  code: string;
-  name: string;
-  logo?: string | null;
-  type: string;
-  needs_phone: boolean;
-}
-
-interface Checkout {
-  invoice: string;
-  amount: number;
-  methods: PayMethod[];
-}
-
-interface NextStep {
-  redirect_url?: string;
-  qr_img?: string;
-  deeplink?: string;
-  message?: string;
-}
-
 const fmtDateTime = (d?: string | null) => {
   if (!d) return '—';
   const date = new Date(d);
@@ -66,10 +45,7 @@ const fmtDateTime = (d?: string | null) => {
 
 const PRESETS = [10, 20, 50, 100];
 
-const methodLabel = (t: TopUp) =>
-  t.method === 'octoverse'
-    ? `Online${t.payment_code ? ` · ${t.payment_code.replace(/_/g, ' ')}` : ''}`
-    : 'Bank transfer';
+const methodLabel = (t: TopUp) => (t.method === 'octoverse' ? 'Visa / Mastercard' : 'Bank transfer');
 
 /** Credits, top-ups and the spending ledger for the signed-in verifier. */
 const BillingPanel = ({ onBalanceChange }: { onBalanceChange?: (n: number) => void }) => {
@@ -82,12 +58,8 @@ const BillingPanel = ({ onBalanceChange }: { onBalanceChange?: (n: number) => vo
   const [reference, setReference] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
-  const [tab, setTab] = useState<'online' | 'bank'>('online');
-  const [checkout, setCheckout] = useState<Checkout | null>(null);
-  const [phone, setPhone] = useState('');
-  const [next, setNext] = useState<NextStep | null>(null);
+  const [tab, setTab] = useState<'card' | 'bank'>('card');
   const [paying, setPaying] = useState(false);
-  const pollRef = useRef<number | null>(null);
 
   const load = async () => {
     setLoading(true);
@@ -108,92 +80,27 @@ const BillingPanel = ({ onBalanceChange }: { onBalanceChange?: (n: number) => vo
     }
   };
 
-  const stopPolling = () => {
-    if (pollRef.current) window.clearInterval(pollRef.current);
-    pollRef.current = null;
-  };
-
-  const resetCheckout = () => {
-    stopPolling();
-    setCheckout(null);
-    setNext(null);
-  };
-
-  useEffect(() => { load(); return stopPolling; }, []);
+  useEffect(() => { load(); }, []);
   useEffect(() => { if (summary && !summary.online_payment) setTab('bank'); }, [summary?.online_payment]);
 
-  /** Watch the invoice until the gateway settles it (5 minutes at most). */
-  const pollStatus = (invoice: string) => {
-    stopPolling();
-    const started = Date.now();
-    pollRef.current = window.setInterval(async () => {
-      if (Date.now() - started > 5 * 60_000) { stopPolling(); return; }
-      try {
-        const { data } = await billingAPI.paymentStatus(invoice);
-        if (data.status === 'approved') {
-          resetCheckout();
-          alertSuccess('Payment received', `${data.credits} credits were added to your account.`);
-          load();
-        } else if (data.status === 'rejected') {
-          resetCheckout();
-          alertError('Payment not completed', data.message || 'Please try again.');
-          load();
-        }
-      } catch { /* keep polling */ }
-    }, 4000);
-  };
-
-  const payOnline = async () => {
+  /**
+   * Card details are typed on the gateway's own page, never on ours, so the
+   * card number and CVV never pass through ACVR.
+   */
+  const payByCard = async () => {
     const max = summary?.online_max_credits ?? 5000;
     if (credits < 1 || credits > max) { alertWarning('Check the amount', `Choose between 1 and ${max} credits.`); return; }
 
     setPaying(true);
     try {
       const { data } = await billingAPI.startPayment(credits);
-      if (data.methods?.length) {
-        setCheckout({ invoice: data.invoice_no, amount: data.amount_mmk, methods: data.methods });
-        setNext(null);
-      } else if (data.payment_url) {
-        sessionStorage.setItem(PENDING_INVOICE_KEY, data.invoice_no);
-        window.location.href = data.payment_url;
-        return;
-      } else {
-        alertError('Payment unavailable', 'The payment gateway did not return a payment page.');
-      }
+      sessionStorage.setItem(PENDING_INVOICE_KEY, data.invoice_no);
+      window.location.href = data.payment_url;
+      return;
     } catch (e: any) {
       alertError('Could Not Start Payment', e.response?.data?.message || e.friendlyMessage || 'Please try again.');
     }
     setPaying(false);
-  };
-
-  const chooseMethod = async (m: PayMethod) => {
-    if (!checkout) return;
-    if (m.needs_phone && !/^09\d{7,9}$/.test(phone.trim())) {
-      alertWarning('Phone number', 'Enter the phone number registered with your wallet (09xxxxxxxxx).');
-      return;
-    }
-
-    setPaying(true);
-    try {
-      const { data } = await billingAPI.payWith(checkout.invoice, {
-        payment_code: m.code,
-        phone: phone.trim() || undefined,
-      });
-      const step: NextStep = data.next || {};
-      if (step.redirect_url) {
-        sessionStorage.setItem(PENDING_INVOICE_KEY, checkout.invoice);
-        window.location.href = step.redirect_url;
-        return;
-      }
-      setNext(step);
-      if (step.deeplink) window.location.href = step.deeplink;
-      pollStatus(checkout.invoice);
-    } catch (e: any) {
-      if (e.response?.status === 410) resetCheckout();
-      alertError('Payment Failed', e.response?.data?.message || e.friendlyMessage || 'Please try again.');
-    } finally {
-      setPaying(false);
-    }
   };
 
   const submitTopUp = async (e: React.FormEvent) => {
@@ -217,7 +124,7 @@ const BillingPanel = ({ onBalanceChange }: { onBalanceChange?: (n: number) => vo
   };
 
   const rate = summary?.mmk_per_credit ?? 1000;
-  const online = tab === 'online' && !!summary?.online_payment;
+  const byCard = tab === 'card' && !!summary?.online_payment;
 
   const presets = (
     <div className="bp-presets">
@@ -285,73 +192,34 @@ const BillingPanel = ({ onBalanceChange }: { onBalanceChange?: (n: number) => vo
           <h3 className="bp-card-title">Buy credits</h3>
           {summary?.online_payment && (
             <div className="bp-tabs">
-              <button type="button" className={tab === 'online' ? 'is-active' : ''} onClick={() => setTab('online')}>
-                Pay online
+              <button type="button" className={tab === 'card' ? 'is-active' : ''} onClick={() => setTab('card')}>
+                Visa / Mastercard
               </button>
-              <button type="button" className={tab === 'bank' ? 'is-active' : ''} onClick={() => { resetCheckout(); setTab('bank'); }}>
+              <button type="button" className={tab === 'bank' ? 'is-active' : ''} onClick={() => setTab('bank')}>
                 Bank transfer
               </button>
             </div>
           )}
         </div>
 
-        {online ? (
+        {byCard ? (
           <div className="bp-form">
-            <div className="bp-wallets">KBZPay · CB Pay · A+ Pay · AYA Pay · UAB Pay · MPU · Wave · OK $</div>
-
-            {!checkout ? (
-              <>
-                {presets}
-                <div className="bp-form-row">
-                  {creditsInput(summary?.online_max_credits ?? 5000)}
-                  <div className="bp-total">
-                    <span>Total</span>
-                    <strong>{(credits * rate).toLocaleString()} MMK</strong>
-                  </div>
-                </div>
-                <button type="button" className="bp-submit" disabled={paying} onClick={payOnline}>
-                  {paying ? 'Opening…' : `Pay ${(credits * rate).toLocaleString()} MMK`}
-                </button>
-              </>
-            ) : (
-              <div className="bp-checkout">
-                <div className="bp-checkout-head">
-                  <strong>{checkout.amount.toLocaleString()} MMK</strong>
-                  <code>{checkout.invoice}</code>
-                  <button type="button" className="bp-link" onClick={resetCheckout}>Cancel</button>
-                </div>
-
-                {!next ? (
-                  <>
-                    <label className="bp-phone">
-                      <span>Wallet phone</span>
-                      <input
-                        type="tel"
-                        inputMode="numeric"
-                        value={phone}
-                        onChange={e => setPhone(e.target.value.replace(/[^0-9]/g, '').slice(0, 11))}
-                        placeholder="09xxxxxxxxx"
-                      />
-                    </label>
-                    <div className="bp-methods">
-                      {checkout.methods.map(m => (
-                        <button type="button" key={m.code} className="bp-method" disabled={paying} onClick={() => chooseMethod(m)}>
-                          {m.logo ? <img src={m.logo} alt="" /> : null}
-                          <span>{m.name}</span>
-                        </button>
-                      ))}
-                    </div>
-                  </>
-                ) : (
-                  <div className="bp-next">
-                    {next.qr_img && <img className="bp-qr" src={next.qr_img} alt="Payment QR code" />}
-                    {next.deeplink && <a className="bp-submit" href={next.deeplink}>Open wallet app</a>}
-                    {next.message && <p>{next.message}</p>}
-                    <p className="bp-waiting">Waiting for payment…</p>
-                  </div>
-                )}
+            <div className="bp-cards">
+              <span className="bp-brand bp-brand-visa">VISA</span>
+              <span className="bp-brand bp-brand-mc">Mastercard</span>
+              <span className="bp-wallets">Next page: Global Card → card number, expiry, CVV, then bank OTP</span>
+            </div>
+            {presets}
+            <div className="bp-form-row">
+              {creditsInput(summary?.online_max_credits ?? 5000)}
+              <div className="bp-total">
+                <span>Total</span>
+                <strong>{(credits * rate).toLocaleString()} MMK</strong>
               </div>
-            )}
+            </div>
+            <button type="button" className="bp-submit" disabled={paying} onClick={payByCard}>
+              {paying ? 'Opening…' : `Pay ${(credits * rate).toLocaleString()} MMK by card`}
+            </button>
           </div>
         ) : (
           <>

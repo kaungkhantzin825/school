@@ -315,11 +315,8 @@ export const billingAPI = {
     });
   },
 
-  // Online payment (Octoverse: KBZ Pay / CB Pay / A+ PIN, QR, web)
+  // Visa / Mastercard through the Octoverse hosted page
   startPayment: (credits: number) => api.post('/billing/pay', { credits }),
-
-  payWith: (invoice: string, data: { payment_code: string; phone?: string; name?: string }) =>
-    api.post(`/billing/pay/${encodeURIComponent(invoice)}`, data),
 
   paymentStatus: (invoice: string) => api.get(`/billing/pay/${encodeURIComponent(invoice)}`),
 
