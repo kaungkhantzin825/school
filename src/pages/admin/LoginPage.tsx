@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { authAPI } from '../../services/api';
 import { homeRouteForRole, setSession } from '../../utils/auth';
+import { signOutMessage } from '../../utils/session';
 import '../../styles/AuthPages.css';
 
 const MailIcon = () => (
@@ -48,6 +49,10 @@ const LoginPage = () => {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
 
+  // Arrived here because the session ended on its own (idle or expired)?
+  const params = new URLSearchParams(location.search);
+  const sessionNotice = signOutMessage(params.get('session'), Number(params.get('idle')) || undefined);
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
@@ -55,9 +60,9 @@ const LoginPage = () => {
 
     try {
       const response = await authAPI.login(email, password);
-      const { user, token } = response.data;
+      const { user, token, session } = response.data;
 
-      setSession(token, user, remember);
+      setSession(token, user, remember, session);
 
       // If they were sent here mid-verification, continue that flow instead
       // of dropping them on a dashboard.
@@ -92,6 +97,7 @@ const LoginPage = () => {
 
         <h1 className="auth-title">{redirectTo ? 'Sign in to Continue' : 'Sign in'}</h1>
 
+        {sessionNotice && !error && <div className="auth-notice">🔒 {sessionNotice}</div>}
         {error && <div className="auth-error">⚠️ {error}</div>}
 
         <form onSubmit={handleSubmit}>

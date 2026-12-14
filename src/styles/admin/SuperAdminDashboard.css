@@ -9,9 +9,14 @@
 }
 
 /* ── Sidebar ── */
+/* Exactly one screen tall, with only the menu scrolling. It used to be
+   `min-height: 100vh`: with nine menu items it grew taller than a laptop
+   screen, and because it is position: fixed the overflow — the Sign Out
+   button — could never be scrolled into view. */
 .sd-sidebar {
   width: 260px;
-  min-height: 100vh;
+  height: 100vh;
+  height: 100dvh;
   background: #0f172a;
   display: flex;
   flex-direction: column;
@@ -19,6 +24,16 @@
   top: 0; left: 0;
   z-index: 100;
   transition: var(--transition);
+}
+
+.sd-sidebar > * { flex-shrink: 0; }
+
+.sd-sidebar > .sd-nav {
+  flex-shrink: 1;
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255,255,255,0.15) transparent;
 }
 
 .sd-logo {

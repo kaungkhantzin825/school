@@ -5,7 +5,8 @@ import '../../styles/admin/UserAdminDashboard.css';
 import { alertSuccess, alertError, alertWarning, confirmDelete } from '../../utils/alerts';
 import StudentPhoto from '../../components/StudentPhoto';
 import UniversityLogo from '../../components/UniversityLogo';
-import { getStoredUser, clearSession, persistUser } from '../../utils/auth';
+import { getStoredUser, persistUser } from '../../utils/auth';
+import { signOut } from '../../utils/session';
 
 type Tab = 'upload' | 'students' | 'pending_review' | 'logs' | 'degree' | 'addstudent' | 'settings';
 
@@ -63,9 +64,10 @@ const UserAdminDashboard = () => {
   // Get user from localStorage
   const user = getStoredUser() || ({} as any);
   
-  const logout = () => {
-    clearSession();
-    navigate('/login');
+  // Revokes the token on the server too, not just in this browser.
+  const logout = async () => {
+    await signOut();
+    navigate('/login', { replace: true });
   };
 
   const [tab,     setTab]     = useState<Tab>('upload');

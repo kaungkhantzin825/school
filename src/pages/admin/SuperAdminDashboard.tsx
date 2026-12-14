@@ -4,7 +4,8 @@ import { universityAPI, userAPI, verificationAPI, registrationAPI, activityAPI, 
 import TopUpsPanel from './TopUpsPanel';
 import '../../styles/admin/SuperAdminDashboard.css';
 import { alertSuccess, alertError, confirmDelete, confirmAction } from '../../utils/alerts';
-import { getStoredUser, clearSession } from '../../utils/auth';
+import { getStoredUser } from '../../utils/auth';
+import { signOut } from '../../utils/session';
 
 type Tab = 'dashboard' | 'universities' | 'users' | 'registrations' | 'topups' | 'activity' | 'analytics' | 'settings';
 
@@ -56,9 +57,10 @@ const SuperAdminDashboard = () => {
   // Get user from localStorage
   const user = getStoredUser() || ({} as any);
   
-  const logout = () => {
-    clearSession();
-    navigate('/login');
+  // Revokes the token on the server too, not just in this browser.
+  const logout = async () => {
+    await signOut();
+    navigate('/login', { replace: true });
   };
 
   const [tab, setTab] = useState<Tab>('dashboard');

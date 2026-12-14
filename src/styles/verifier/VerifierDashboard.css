@@ -540,6 +540,30 @@
 }
 
 /* ── Responsive ── */
+/* Desktop: an app shell exactly one screen tall. The sidebar used to stretch
+   to the height of the page, so with a long table Sign Out sat at the very
+   bottom of the page. Now only the content area scrolls and Sign Out stays
+   at the bottom of the screen. (Below 860px the sidebar becomes a top bar
+   with Sign Out in it, so this is desktop-only.) */
+@media (min-width: 861px) {
+  .vd-shell {
+    height: 100vh;
+    height: 100dvh;
+  }
+  .vd-topbar-wrap { flex-shrink: 0; }
+  .vd-body { overflow: hidden; }
+  .vd-sidebar { overflow: hidden; }
+  .vd-sidebar > * { flex-shrink: 0; }
+  .vd-sidebar > .vd-nav {
+    flex-shrink: 1;
+    min-height: 0;
+    overflow-y: auto;
+    scrollbar-width: thin;
+    scrollbar-color: rgba(255,255,255,0.2) transparent;
+  }
+  .vd-main { overflow-y: auto; }
+}
+
 @media (max-width: 860px) {
   .vd-body {
     flex-direction: column;

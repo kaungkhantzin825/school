@@ -1,4 +1,5 @@
 import axios from 'axios';
+import { clearSession, getToken } from '../utils/auth';
 
 const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:8000/api';
 
@@ -28,14 +29,12 @@ api.interceptors.response.use(
 
     // Session expired / revoked — clear it and send the user to sign in again,
     // but only if they were actually signed in (avoids bouncing public pages).
-    if (status === 401) {
-      const wasAuthed = !!(localStorage.getItem('auth_token') || sessionStorage.getItem('auth_token'));
-      localStorage.removeItem('auth_token');
-      localStorage.removeItem('user');
-      sessionStorage.removeItem('auth_token');
-      sessionStorage.removeItem('user');
+    if (status === 401 && !error.config?.skipAuthRedirect) {
+      const wasAuthed = !!getToken();
+      clearSession();
+      // The login page reads ?session=expired and explains why they are there.
       if (wasAuthed && !window.location.pathname.startsWith('/login')) {
-        window.location.href = '/login';
+        window.location.href = '/login?session=expired';
       }
     }
 
@@ -112,11 +111,22 @@ export const authAPI = {
   }) =>
     api.post('/reset-password', data),
 
-  logout: () =>
-    api.post('/logout'),
-  
+  // Signing out of an already-expired session 401s; that is fine here, so it
+  // must not trigger the global "session expired" redirect.
+  // The token is passed explicitly because signOut() clears it from storage
+  // before this request runs.
+  logout: (token?: string | null) =>
+    api.post('/logout', null, {
+      skipAuthRedirect: true,
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+    } as any),
+
   me: () =>
     api.get('/me'),
+
+  /** Current session limits. Also the keep-alive while someone is active. */
+  session: () =>
+    api.get('/session'),
 };
 
 // University API
@@ -305,8 +315,18 @@ export const billingAPI = {
     });
   },
 
+  // Online payment (Octoverse: KBZ Pay / CB Pay / A+ PIN, QR, web)
+  startPayment: (credits: number) => api.post('/billing/pay', { credits }),
+
+  payWith: (invoice: string, data: { payment_code: string; phone?: string; name?: string }) =>
+    api.post(`/billing/pay/${encodeURIComponent(invoice)}`, data),
+
+  paymentStatus: (invoice: string) => api.get(`/billing/pay/${encodeURIComponent(invoice)}`),
+
   // Super Admin
   adminTopUps: (params?: any) => api.get('/billing/admin/top-ups', { params }),
+
+  recheckTopUp: (id: number) => api.post(`/billing/admin/top-ups/${id}/recheck`),
 
   reviewTopUp: (id: number, status: 'approved' | 'rejected', review_notes?: string) =>
     api.patch(`/billing/admin/top-ups/${id}`, { status, review_notes }),

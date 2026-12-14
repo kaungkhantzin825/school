@@ -4,7 +4,8 @@ import { verificationAPI, resolveUploadUrl, billingAPI } from '../../services/ap
 import { alertSuccess, alertError, alertInfo } from '../../utils/alerts';
 import StudentPhoto from '../../components/StudentPhoto';
 import BillingPanel from './BillingPanel';
-import { getStoredUser, getToken, clearSession } from '../../utils/auth';
+import { getStoredUser, getToken } from '../../utils/auth';
+import { signOut } from '../../utils/session';
 import '../../styles/verifier/VerifierDashboard.css';
 
 type Tab = 'dashboard' | 'verified' | 'pending' | 'rejected' | 'billing';
@@ -245,9 +246,10 @@ const VerifierDashboard = () => {
     }
   };
 
-  const handleLogout = () => {
-    clearSession();
-    navigate('/login');
+  // Revokes the token on the server too, not just in this browser.
+  const handleLogout = async () => {
+    await signOut();
+    navigate('/login', { replace: true });
   };
 
   return (

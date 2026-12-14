@@ -9,6 +9,8 @@ interface TopUp {
   credits: number;
   amount_mmk: number;
   method: string;
+  invoice_no?: string | null;
+  payment_code?: string | null;
   reference?: string | null;
   slip_url?: string | null;
   status: 'pending' | 'approved' | 'rejected';
@@ -58,6 +60,19 @@ const TopUpsPanel = ({ onPendingChange }: { onPendingChange?: (n: number) => voi
   };
 
   useEffect(() => { load(); }, [filter]);
+
+  const recheck = async (row: TopUp) => {
+    setBusyId(row.id);
+    try {
+      const { data } = await billingAPI.recheckTopUp(row.id);
+      alertSuccess('Gateway checked', data.message);
+      load();
+    } catch (e: any) {
+      alertError('Could Not Check', e.response?.data?.message || e.friendlyMessage || 'Please try again.');
+    } finally {
+      setBusyId(null);
+    }
+  };
 
   const review = async (row: TopUp, status: 'approved' | 'rejected') => {
     const approving = status === 'approved';
@@ -150,7 +165,14 @@ const TopUpsPanel = ({ onPendingChange }: { onPendingChange?: (n: number) => voi
                 </td>
                 <td className="tu-strong">{r.credits}</td>
                 <td className="tu-nowrap">{r.amount_mmk.toLocaleString()} MMK</td>
-                <td className="tu-mono">{r.reference || '—'}</td>
+                <td className="tu-mono">
+                  {r.method === 'octoverse' ? (
+                    <>
+                      Online{r.payment_code ? ` · ${r.payment_code}` : ''}
+                      <div className="tu-email">{r.invoice_no}{r.reference ? ` / ${r.reference}` : ''}</div>
+                    </>
+                  ) : (r.reference || '—')}
+                </td>
                 <td>
                   {r.slip_url
                     ? <a href={resolveUploadUrl(r.slip_url) ?? '#'} target="_blank" rel="noopener noreferrer">View</a>
@@ -161,7 +183,11 @@ const TopUpsPanel = ({ onPendingChange }: { onPendingChange?: (n: number) => voi
                   {r.review_notes && <div className="tu-note">{r.review_notes}</div>}
                 </td>
                 <td className="tu-actions-col">
-                  {r.status === 'pending' ? (
+                  {r.status === 'pending' && r.method === 'octoverse' ? (
+                    <button className="tu-btn" disabled={busyId === r.id} onClick={() => recheck(r)}>
+                      ↻ Check with gateway
+                    </button>
+                  ) : r.status === 'pending' ? (
                     <div className="tu-actions">
                       <button
                         className="tu-btn tu-btn-approve"

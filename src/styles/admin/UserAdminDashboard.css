@@ -8,15 +8,27 @@
 }
 
 /* ── Sidebar ── */
+/* Exactly one screen tall, menu scrolls, footer (Sign Out) pinned — with
+   `min-height: 100vh` a fixed sidebar taller than the screen hid Sign Out. */
 .ud-sidebar {
   width: 240px;
-  min-height: 100vh;
+  height: 100vh;
+  height: 100dvh;
   background: #0f172a;
   display: flex;
   flex-direction: column;
   position: fixed;
   top: 0; left: 0;
   z-index: 100;
+}
+
+.ud-sidebar > * { flex-shrink: 0; }
+
+.ud-sidebar > .ud-nav {
+  flex-shrink: 1;
+  min-height: 0;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255,255,255,0.15) transparent;
 }
 
 .ud-logo {

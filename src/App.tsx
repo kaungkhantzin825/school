@@ -1,6 +1,7 @@
 import { lazy, Suspense } from 'react';
 import { BrowserRouter as Router, Routes, Route } from 'react-router-dom';
 import ErrorBoundary from './components/ErrorBoundary';
+import SessionWatcher from './components/SessionWatcher';
 import SearchPage from './pages/SearchPage';
 import UniversityInfoPage from './pages/UniversityInfoPage';
 import VerificationFormPage from './pages/VerificationFormPage';
@@ -18,6 +19,7 @@ const RegisterPage        = lazy(() => import('./pages/RegisterPage'));
 const UserAdminDashboard  = lazy(() => import('./pages/admin/UserAdminDashboard'));
 const SuperAdminDashboard = lazy(() => import('./pages/admin/SuperAdminDashboard'));
 const VerifierDashboard   = lazy(() => import('./pages/verifier/VerifierDashboard'));
+const PaymentReturnPage   = lazy(() => import('./pages/PaymentReturnPage'));
 
 const PageFallback = () => (
   <div style={{
@@ -32,6 +34,7 @@ function App() {
   return (
     <ErrorBoundary>
       <Router>
+        <SessionWatcher />
         <Suspense fallback={<PageFallback />}>
           <Routes>
             <Route path="/" element={<SearchPage />} />
@@ -45,6 +48,7 @@ function App() {
             <Route path="/user/admin" element={<UserAdminDashboard />} />
             <Route path="/superadmin/admin" element={<SuperAdminDashboard />} />
             <Route path="/verifier/dashboard" element={<VerifierDashboard />} />
+            <Route path="/payment/return" element={<PaymentReturnPage />} />
             <Route path="/about"   element={<ContentPage doc="about" />} />
             <Route path="/terms"   element={<ContentPage doc="terms" />} />
             <Route path="/privacy" element={<ContentPage doc="privacy" />} />

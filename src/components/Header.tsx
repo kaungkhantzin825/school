@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
-import { authAPI } from '../services/api';
-import { getStoredUser, getToken, clearSession, homeRouteForRole } from '../utils/auth';
+import { getStoredUser, getToken, homeRouteForRole } from '../utils/auth';
+import { signOut } from '../utils/session';
 import '../styles/Header.css';
 
 const Header = () => {
@@ -22,15 +22,9 @@ const Header = () => {
       .toUpperCase()
       .slice(0, 2) || 'U';
 
+  // Revokes the token server-side in the background (see signOut).
   const handleSignOut = async () => {
-    // Revoke the token server-side, but never block the sign-out on it —
-    // a failed call must not leave the user stuck in a signed-in header.
-    try {
-      await authAPI.logout();
-    } catch {
-      /* already expired or offline */
-    }
-    clearSession();
+    await signOut();
     setUser(null);
     navigate('/');
   };

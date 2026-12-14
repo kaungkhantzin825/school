@@ -128,7 +128,7 @@ const RegisterPage = () => {
       });
 
       if (response.data?.token && response.data?.user) {
-        setSession(response.data.token, response.data.user, true);
+        setSession(response.data.token, response.data.user, true, response.data.session);
       }
 
       setDone(true);
