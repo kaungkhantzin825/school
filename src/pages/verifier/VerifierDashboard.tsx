@@ -1,13 +1,34 @@
 import { useState, useEffect, useRef } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
-import { verificationAPI, resolveUploadUrl } from '../../services/api';
+import { verificationAPI, paymentAPI, resolveUploadUrl } from '../../services/api';
 import { alertSuccess, alertError, alertInfo } from '../../utils/alerts';
 import StudentPhoto from '../../components/StudentPhoto';
 import { getStoredUser, getToken } from '../../utils/auth';
 import { signOut } from '../../utils/session';
 import '../../styles/verifier/VerifierDashboard.css';
 
-type Tab = 'dashboard' | 'verified' | 'pending' | 'rejected';
+type Tab = 'dashboard' | 'verified' | 'pending' | 'rejected' | 'billing';
+
+interface Pricing {
+  requires_payment: boolean;
+  card_available: boolean;
+  recent_mmk: number;
+  archive_mmk: number;
+  recent_from_year: number;
+}
+
+interface PaymentRow {
+  id: number;
+  invoice_no: string;
+  kind: 'search' | 'document';
+  amount_mmk: number;
+  status: 'pending' | 'paid' | 'failed';
+  label: string | null;
+  created_at: string;
+  paid_at: string | null;
+  message: string | null;
+  log: { id: number; request_ref: string | null; status: string; result: string } | null;
+}
 
 interface LogRow {
   id: number;
@@ -145,6 +166,11 @@ const VerifierDashboard = () => {
    */
   const [totals, setTotals] = useState({ verified: 0, pending: 0, rejected: 0 });
 
+  /* ── Direct pay-per-check billing (no credits / top-ups) ── */
+  const [pricing, setPricing] = useState<Pricing | null>(null);
+  const [payments, setPayments] = useState<PaymentRow[]>([]);
+  const [billingLoading, setBillingLoading] = useState(false);
+
   const rowNumber = (total: number, idx: number) => Math.max(total - idx, 1);
 
   const fetchVerified = async () => {
@@ -194,6 +220,27 @@ const VerifierDashboard = () => {
     }
   };
 
+  /**
+   * Pricing and the caller's own card payments. This is the direct-purchase
+   * model: each verification is paid on the gateway's card page, with no
+   * prepaid credits to buy or top up.
+   */
+  const fetchBilling = async () => {
+    setBillingLoading(true);
+    try {
+      const [priceRes, payRes] = await Promise.all([
+        paymentAPI.pricing(),
+        paymentAPI.mine({ per_page: 50 }),
+      ]);
+      setPricing(priceRes.data);
+      setPayments(payRes.data.data || payRes.data);
+    } catch {
+      // Keep whatever is already shown; a 401 is handled by the API layer.
+    } finally {
+      setBillingLoading(false);
+    }
+  };
+
   // The Dashboard tab's stat cards need all three counts, so load them once on
   // mount; switching tabs afterwards refreshes just that tab.
   const mounted = useRef(false);
@@ -203,6 +250,8 @@ const VerifierDashboard = () => {
     fetchPending();
     fetchRejected();
     mounted.current = true;
+    if (requestedTab === 'billing') fetchBilling();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   useEffect(() => {
@@ -210,6 +259,7 @@ const VerifierDashboard = () => {
     if (tab === 'verified') fetchVerified();
     if (tab === 'pending') fetchPending();
     if (tab === 'rejected') fetchRejected();
+    if (tab === 'billing') fetchBilling();
   }, [tab]);
 
   const handleReview = async (log: LogRow) => {
@@ -314,6 +364,19 @@ const VerifierDashboard = () => {
               <span>Reject Record</span>
             </button>
 
+            <button
+              className={`vd-nav-item ${tab === 'billing' ? 'active' : ''}`}
+              onClick={() => setTab('billing')}
+            >
+              <span className="vd-nav-icon">
+                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+                  <rect x="2" y="5" width="20" height="14" rx="2" />
+                  <line x1="2" y1="10" x2="22" y2="10" />
+                </svg>
+              </span>
+              <span>Billing &amp; Purchases</span>
+            </button>
+
           </nav>
 
           <button className="vd-logout-btn" onClick={handleLogout}>
@@ -375,6 +438,9 @@ const VerifierDashboard = () => {
                   </button>
                   <button className="vd-btn-secondary" onClick={() => setTab('pending')}>
                     View Pending Requests →
+                  </button>
+                  <button className="vd-btn-secondary" onClick={() => setTab('billing')}>
+                    Billing &amp; Purchases →
                   </button>
                 </div>
               </div>
@@ -608,6 +674,138 @@ const VerifierDashboard = () => {
                     )}
                   </tbody>
                 </table>
+              </div>
+            </div>
+          )}
+
+          {/* TAB 5: BILLING — direct pay-per-check. Replaces the old prepaid
+              credit top-up: nothing is bought in advance, each verification
+              is paid on the gateway's Visa / Mastercard page. */}
+          {tab === 'billing' && (
+            <div className="vd-billing-wrap">
+              <div className="vd-billing-head">
+                <h2 className="vd-pending-title">Billing &amp; Purchases</h2>
+                <p className="vd-billing-sub">
+                  Pay only for the checks you run. There are no credits to buy or top up —
+                  each verification is paid by card when you submit it.
+                </p>
+              </div>
+
+              <div className="vd-price-grid">
+                <div className="vd-price-card">
+                  <span className="vd-price-badge">Instant</span>
+                  <div className="vd-price-amount">
+                    {pricing ? pricing.recent_mmk.toLocaleString() : '—'} <span>MMK</span>
+                  </div>
+                  <div className="vd-price-title">Recent graduate check</div>
+                  <p className="vd-price-desc">
+                    Graduated {pricing ? pricing.recent_from_year : '—'} or later. Verified
+                    instantly against the university registry.
+                  </p>
+                </div>
+
+                <div className="vd-price-card">
+                  <span className="vd-price-badge archive">Archive</span>
+                  <div className="vd-price-amount">
+                    {pricing ? pricing.archive_mmk.toLocaleString() : '—'} <span>MMK</span>
+                  </div>
+                  <div className="vd-price-title">Archive review</div>
+                  <p className="vd-price-desc">
+                    Older graduation years, or a certificate you upload. Checked by the
+                    university registrar team.
+                  </p>
+                </div>
+              </div>
+
+              <div className="vd-pay-note">
+                <span className="vd-pay-icon" aria-hidden="true">💳</span>
+                <div>
+                  <strong>Pay securely with Visa or Mastercard.</strong>
+                  <p>
+                    You are redirected to a secure bank payment page. Card details never
+                    touch this portal, and the verification runs automatically the moment
+                    the payment succeeds.
+                  </p>
+                  {pricing && !pricing.card_available && (
+                    <p className="vd-pay-warn">
+                      Card payment is temporarily unavailable. Please contact support before
+                      submitting a check.
+                    </p>
+                  )}
+                </div>
+              </div>
+
+              <div className="vd-billing-actions">
+                <button className="vd-btn-primary" onClick={() => navigate('/')}>
+                  🔍 Start a new verification →
+                </button>
+              </div>
+
+              <div className="vd-billing-history">
+                <div className="vd-pending-header">
+                  <h3 className="vd-billing-h3">Payment history</h3>
+                  <button className="vd-refresh-btn" onClick={fetchBilling} disabled={billingLoading}>
+                    🔄 {billingLoading ? 'Refreshing...' : 'Refresh'}
+                  </button>
+                </div>
+
+                <div className="vd-table-scroll">
+                  <table className="vd-pending-table vd-billing-table">
+                    <thead>
+                      <tr>
+                        <th>Date</th>
+                        <th>Request</th>
+                        <th>Type</th>
+                        <th>Amount</th>
+                        <th>Invoice</th>
+                        <th>Status</th>
+                        <th>Result</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {payments.length === 0 ? (
+                        <tr>
+                          <td colSpan={7} className="vd-empty-cell">
+                            No payments yet. Start a verification above to make your first check.
+                          </td>
+                        </tr>
+                      ) : (
+                        payments.map(p => (
+                          <tr key={p.id}>
+                            <td><DateTimeCell value={p.created_at} /></td>
+                            <td className="col-bold">{p.label || '—'}</td>
+                            <td>{p.kind === 'document' ? 'Certificate upload' : 'Search'}</td>
+                            <td className="vd-amount">{p.amount_mmk.toLocaleString()} MMK</td>
+                            <td className="col-ref">{p.invoice_no}</td>
+                            <td>
+                              <span className={`vd-bill-status vd-bill-${p.status}`}>
+                                {p.status}
+                              </span>
+                              {p.status === 'failed' && p.message && (
+                                <div className="vd-bill-muted">{p.message}</div>
+                              )}
+                            </td>
+                            <td>
+                              {p.log ? (
+                                <span className={`vd-bill-status vd-bill-${p.log.result === 'verified' ? 'paid' : p.log.status === 'pending' ? 'pending' : 'failed'}`}>
+                                  {p.log.result === 'verified'
+                                    ? 'Verified'
+                                    : p.log.status === 'pending'
+                                      ? 'In review'
+                                      : 'Not found'}
+                                </span>
+                              ) : (
+                                <span className="vd-bill-muted">
+                                  {p.status === 'pending' ? 'Awaiting payment' : '—'}
+                                </span>
+                              )}
+                            </td>
+                          </tr>
+                        ))
+                      )}
+                    </tbody>
+                  </table>
+                </div>
               </div>
             </div>
           )}

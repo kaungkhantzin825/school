@@ -321,6 +321,9 @@ export const paymentAPI = {
 
   status: (invoice: string) => api.get(`/payments/${encodeURIComponent(invoice)}`),
 
+  /** The caller's own card payments (Verifier Billing tab). */
+  mine: (params?: Record<string, unknown>) => api.get('/payments', { params }),
+
   // Super Admin
   adminList: (params?: any) => api.get('/admin/payments', { params }),
 

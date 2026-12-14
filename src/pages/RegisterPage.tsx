@@ -21,8 +21,6 @@ const COUNTRIES = [
   'France', 'Canada', 'United Arab Emirates', 'Other',
 ];
 
-type OtpState = 'idle' | 'sent' | 'verified';
-
 const EyeIcon = ({ off }: { off: boolean }) => (
   <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
     {off ? (
@@ -58,55 +56,17 @@ const RegisterPage = () => {
   const [agreeTerms, setAgreeTerms] = useState(false);
   const [agreePrivacy, setAgreePrivacy] = useState(false);
 
-  /* ── Email OTP (demo) ── */
-  const [otpState, setOtpState] = useState<OtpState>('idle');
-  const [generatedCode, setGeneratedCode] = useState('');
-  const [otpInput, setOtpInput] = useState('');
-  const [otpError, setOtpError] = useState('');
-
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [done, setDone] = useState(false);
 
   const set = (k: string, v: string) => {
     setForm(prev => ({ ...prev, [k]: v }));
-    // Changing the email invalidates any code already sent to the old one.
-    if (k === 'email') {
-      setOtpState('idle');
-      setOtpInput('');
-      setOtpError('');
-    }
   };
 
   const emailValid = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email);
-  const canSendOtp = emailValid && otpState !== 'verified';
   const passwordLongEnough = form.password.length >= 8;
   const passwordsMatch = form.password.length > 0 && form.password === form.password_confirmation;
-
-  const sendOtp = () => {
-    if (!emailValid) {
-      setError('Please enter a valid email address before sending the code.');
-      return;
-    }
-    setGeneratedCode(String(Math.floor(100000 + Math.random() * 900000)));
-    setOtpState('sent');
-    setOtpInput('');
-    setOtpError('');
-    setError('');
-  };
-
-  const verifyOtp = () => {
-    if (otpInput.trim().length !== 6) {
-      setOtpError('Enter the 6-digit code sent to your email.');
-      return;
-    }
-    if (otpInput.trim() !== generatedCode) {
-      setOtpError('Incorrect code. Please try again.');
-      return;
-    }
-    setOtpState('verified');
-    setOtpError('');
-  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -115,14 +75,12 @@ const RegisterPage = () => {
     if (!emailValid) { setError('Please enter a valid email address.'); return; }
     if (!passwordLongEnough) { setError('Your password must be at least 8 characters long.'); return; }
     if (!passwordsMatch) { setError('Password and Confirm Password must match.'); return; }
-    if (otpState !== 'verified') { setError('Please complete Email OTP Authentication first.'); return; }
     if (!agreeTerms || !agreePrivacy) { setError('You must accept the terms and the privacy policy.'); return; }
 
     setLoading(true);
     try {
       const response = await registrationAPI.create({
         ...form,
-        email_verified: true,
         agreed_terms: agreeTerms,
         agreed_privacy: agreePrivacy,
       });
@@ -223,6 +181,7 @@ const RegisterPage = () => {
               autoComplete="email"
               required
             />
+            <span className="auth-hint">Your login email. We will send a confirmation here once the account is ready.</span>
           </div>
 
           <div className="auth-grid">
@@ -264,47 +223,6 @@ const RegisterPage = () => {
                 <span className="auth-hint auth-hint-error">Passwords do not match.</span>
               )}
             </div>
-          </div>
-
-          {/* Email OTP */}
-          <div className="auth-otp">
-            <div className="auth-otp-head">
-              <span className="auth-otp-label">Email OTP Authentication</span>
-              <span className={`auth-badge ${otpState === 'verified' ? 'ok' : ''}`}>
-                {otpState === 'verified' ? '✓ Verified' : 'Required'}
-              </span>
-            </div>
-
-            {otpState === 'idle' && (
-              <button type="button" className="auth-btn-sm" onClick={sendOtp} disabled={!canSendOtp}>
-                Send verification code
-              </button>
-            )}
-
-            {otpState === 'sent' && (
-              <>
-                <p className="auth-otp-demo">
-                  📬 Demo code sent to <strong>{form.email}</strong>: <strong>{generatedCode}</strong>
-                </p>
-                <div className="auth-otp-row">
-                  <input
-                    type="text"
-                    inputMode="numeric"
-                    maxLength={6}
-                    placeholder="6-digit code"
-                    value={otpInput}
-                    onChange={e => setOtpInput(e.target.value.replace(/\D/g, ''))}
-                  />
-                  <button type="button" className="auth-btn-sm" onClick={verifyOtp}>Verify</button>
-                  <button type="button" className="auth-link-btn" onClick={sendOtp}>Resend</button>
-                </div>
-                {otpError && <span className="auth-hint auth-hint-error">{otpError}</span>}
-              </>
-            )}
-
-            {otpState === 'verified' && (
-              <span className="auth-hint" style={{ color: '#15803d' }}>✓ Email verified successfully.</span>
-            )}
           </div>
 
           <h2 className="auth-section-title">Your organisation details</h2>
